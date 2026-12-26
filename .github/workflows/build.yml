@@ -1,0 +1,50 @@
+# ضع الملف ده في: .github/workflows/build.yml
+name: Build mod
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      # لو رفعت المصدر كأرشيف واحد (.zip أو .jar) هيتفك هنا
+      - name: Find sources
+        id: src
+        shell: bash
+        run: |
+          if ! find . -name 'build.gradle*' -not -path './.git/*' | grep -q .; then
+            for a in *.zip *.jar; do
+              [ -f "$a" ] && unzip -oq "$a" -d src_unzipped && break
+            done
+          fi
+          f=$(find . -name 'build.gradle*' -not -path './.git/*' | head -n1)
+          [ -n "$f" ] || { echo "::error::No build.gradle found - wrong source archive?"; exit 1; }
+          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build
+        shell: bash
+        working-directory: ${{ steps.src.outputs.dir }}
+        run: gradle build --stacktrace --no-daemon 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mod-jar
+          path: ${{ steps.src.outputs.dir }}/build/libs/*.jar
+
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
